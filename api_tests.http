@@ -1,0 +1,53 @@
+# API Gateway Live Testing Script (REST Client / VS Code extension format)
+# Set variables here or use response outputs
+
+@baseUrl = http://localhost:5000/api
+@tenantId = 1
+
+### 1. Create API Key for tenant 1
+# Note: You can change the rateLimitPerMinute to see the limiter in action.
+# @name createKey
+POST {{baseUrl}}/tenants/{{tenantId}}/keys
+Content-Type: application/json
+
+{
+  "rateLimitPerMinute": 5
+}
+
+### 2. List Keys for tenant 1
+# Check all created, rotated, and revoked keys for this tenant.
+GET {{baseUrl}}/tenants/{{tenantId}}/keys
+
+### 3. Verify access to protected route (Success)
+# Copy the "apiKey" from the step 1 response and use it here:
+# Expected: HTTP 200 OK
+GET {{baseUrl}}/protected
+Authorization: Bearer {{createKey.response.body.apiKey}}
+
+### 4. Verify Rate Limiting (HTTP 429)
+# Send this request rapidly (more than 5 times in 1 minute).
+# Expected: HTTP 429 Too Many Requests with "Retry-After" header after 5 requests.
+GET {{baseUrl}}/protected
+Authorization: Bearer {{createKey.response.body.apiKey}}
+
+### 5. Rotate API Key
+# Put the "id" of the key from keyRecord in step 1 response:
+# Expected: HTTP 200 OK with a new plaintext API key value.
+# @name rotateKey
+POST {{baseUrl}}/keys/{{createKey.response.body.keyRecord.id}}/rotate
+
+### 6. Verify Old Key Grace Period
+# Expected: HTTP 200 OK. Old key remains valid for 60 seconds after rotation.
+# Try this after 60 seconds. Expected: HTTP 401 Unauthorized.
+GET {{baseUrl}}/protected
+Authorization: Bearer {{createKey.response.body.apiKey}}
+
+### 7. Verify New Key works immediately
+# Expected: HTTP 200 OK.
+GET {{baseUrl}}/protected
+Authorization: Bearer {{rotateKey.response.body.newApiKey}}
+
+### 8. Revoke Key
+# Immediate revocation of key. Replace the id in URL with the key's id.
+# Expected: HTTP 204 No Content.
+DELETE {{baseUrl}}/keys/{{createKey.response.body.keyRecord.id}}
